@@ -665,13 +665,22 @@ namespace SpinMotion
             if (reachedIndex < 0)
                 return false;
 
-            // Append before changing target; both racers follow the same generated route.
-            if (reachedIndex + 1 >= activeSegments.Count && !AppendNextSegment())
+            int nextIndex = reachedIndex + 1;
+            if (nextIndex == activeSegments.Count)
             {
-                agent.FailEpisode("Track exhausted");
-                return false;
+                if (!AppendNextSegment())
+                {
+                    agent.FailEpisode("Track exhausted");
+                    return false;
+                }
+
+                // A generation retry can remove older segments and shift the reached segment.
+                reachedIndex = activeSegments.IndexOf(reachedSegment);
+                nextIndex = reachedIndex + 1;
+                if (reachedIndex < 0 || nextIndex >= activeSegments.Count)
+                    return false;
             }
-            route.segment = activeSegments[reachedIndex + 1];
+            route.segment = activeSegments[nextIndex];
             route.mini = 0;
             if (!agent.IsOpponent)
             {
