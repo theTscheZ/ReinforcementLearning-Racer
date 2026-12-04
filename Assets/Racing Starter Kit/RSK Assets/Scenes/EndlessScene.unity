@@ -1341,10 +1341,10 @@ MonoBehaviour:
   isOpponent: 0
   trainWithGrid: 1
   overtakeReward: 0.25
-  cleanOvertakeBonus: 0.75
-  rivalCollisionPenalty: 0.5
+  cleanOvertakeBonus: 1.25
+  rivalCollisionPenalty: 0.75
   collisionSpeedThreshold: 2
-  relativeSpeedRewardPerMetre: 0.03
+  approachRewardPerMetre: 0.035
   maintainOpponentPresence: 0
   opponentMaxDistance: 15
   opponentRespawnDelay: 0.5

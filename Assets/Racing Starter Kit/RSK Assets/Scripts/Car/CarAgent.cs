@@ -42,10 +42,10 @@ namespace SpinMotion
         [Range(0f, 1f), SerializeField] private float gridDrivingRewardScale = 0.25f;
         private float DrivingRewardScale => trainWithGrid ? gridDrivingRewardScale : 1f;
         [Min(0f), SerializeField] private float overtakeReward = 0.25f;
-        [Min(0f), SerializeField] private float cleanOvertakeBonus = 0.75f;
-        [Min(0f), SerializeField] private float rivalCollisionPenalty = 0.5f;
+        [Min(0f), SerializeField] private float cleanOvertakeBonus = 1.25f;
+        [Min(0f), SerializeField] private float rivalCollisionPenalty = 0.75f;
         [Min(0f), SerializeField] private float collisionSpeedThreshold = 2f;
-        [Min(0f), SerializeField] private float relativeSpeedRewardPerMetre = 0.03f;
+        [Min(0f), SerializeField] private float approachRewardPerMetre = 0.035f;
         private static readonly Vector3[] GridOffsets =
         {
             new(-2.5f, 0f, 4f), new(2.5f, 0f, 4f), new(0f, 0f, 8f)
@@ -55,6 +55,8 @@ namespace SpinMotion
             public bool startedBehind;
             public bool touchedDuringPass;
             public float secondsAhead;
+            public float bestApproachLead;
+            public float rewardedApproachMetres;
             public int contacts;
             public bool collisionPenalized;
 
@@ -70,7 +72,7 @@ namespace SpinMotion
         private readonly HashSet<CarAgent> passedRivals = new();
         private int cleanOvertakes;
         private int rivalCollisions;
-        private float raceSpeedReward;
+        private float approachReward;
         [Header("Opponent training presence")]
         [SerializeField] private bool maintainOpponentPresence = true;
         [Min(8f), SerializeField] private float opponentMaxDistance = 15f;
@@ -270,19 +272,16 @@ namespace SpinMotion
         {
             const float passClearance = 2f;
             const float rivalRange = 20f;
-            if (!trackGenerator.TryGetRacePosition(this, out float distance, out Vector3 direction))
+            if (!trackGenerator.TryGetRacePosition(this, out float distance, out _))
                 return;
 
-            float speed = Vector3.Dot(rb.linearVelocity, direction);
-            float rivalSpeedSum = 0f;
-            int nearbyRivals = 0;
             foreach (var rival in opponents)
             {
                 if (rival == null)
                     continue;
                 var interaction = GetRivalInteraction(rival);
                 if (!rival.IsRacing ||
-                    !trackGenerator.TryGetRacePosition(rival, out float rivalDistance, out Vector3 rivalDirection))
+                    !trackGenerator.TryGetRacePosition(rival, out float rivalDistance, out _))
                 {
                     interaction.CancelPass();
                     continue;
@@ -296,19 +295,7 @@ namespace SpinMotion
                 }
 
                 TrackOvertake(rival, interaction, lead, forwardMetresThisStep, passClearance);
-
-                rivalSpeedSum += Mathf.Max(0f, Vector3.Dot(rival.rb.linearVelocity, rivalDirection));
-                nearbyRivals++;
             }
-
-            if (nearbyRivals == 0 || forwardMetresThisStep <= 0f)
-                return;
-
-            float speedAdvantage = speed - rivalSpeedSum / nearbyRivals;
-            float reward = forwardMetresThisStep * relativeSpeedRewardPerMetre * DrivingRewardScale *
-                Mathf.Clamp01(speedAdvantage / Mathf.Max(0.1f, speedRewardReference));
-            AddReward(reward);
-            raceSpeedReward += reward;
         }
 
         private RivalInteraction GetRivalInteraction(CarAgent rival)
@@ -324,12 +311,29 @@ namespace SpinMotion
         private void TrackOvertake(CarAgent rival, RivalInteraction interaction, float lead,
             float forwardMetresThisStep, float passClearance)
         {
+            const float approachRange = 8f;
             if (passedRivals.Contains(rival))
                 return;
+            float approachLead = Mathf.Clamp(lead, -approachRange, 0f);
             if (lead <= -passClearance && !interaction.startedBehind)
             {
                 interaction.startedBehind = true;
                 interaction.touchedDuringPass = interaction.contacts > 0;
+                interaction.bestApproachLead = approachLead;
+            }
+            if (interaction.startedBehind && approachLead > interaction.bestApproachLead)
+            {
+                float closingMetres = approachLead - interaction.bestApproachLead;
+                interaction.bestApproachLead = approachLead;
+                float rewardedMetres = Mathf.Min(Mathf.Min(closingMetres, forwardMetresThisStep),
+                    approachRange - interaction.rewardedApproachMetres);
+                if (rewardedMetres > 0f)
+                {
+                    interaction.rewardedApproachMetres += rewardedMetres;
+                    float reward = rewardedMetres * approachRewardPerMetre;
+                    AddReward(reward);
+                    approachReward += reward;
+                }
             }
             if (lead < passClearance)
                 interaction.secondsAhead = 0f;
@@ -504,7 +508,7 @@ namespace SpinMotion
                 rivalInteractions.Clear();
                 passedRivals.Clear();
                 cleanOvertakes = rivalCollisions = 0;
-                raceSpeedReward = 0f;
+                approachReward = 0f;
                 if (!pendingRejoin)
                 {
                     gridSpawnClearance = trackGenerator.TryRoadHeight(transform.position, out float roadHeight)
@@ -563,7 +567,13 @@ namespace SpinMotion
                     if (occupied)
                         continue;
 
-                    rivalInteractions.Remove(racer);
+                    if (rivalInteractions.TryGetValue(racer, out var interaction))
+                    {
+                        // Keep the per-episode approach budget when the rival is repositioned.
+                        interaction.CancelPass();
+                        interaction.contacts = 0;
+                        interaction.collisionPenalized = false;
+                    }
                     racer.pendingRejoin = true;
                     racer.rejoinPosition = position;
                     racer.rejoinRotation = rotation;
@@ -964,7 +974,7 @@ namespace SpinMotion
                 stats.Add("Rewards/Overtake", passedRivals.Count * overtakeReward);
                 stats.Add("Rewards/Clean Overtake", cleanOvertakes * cleanOvertakeBonus);
                 stats.Add("Rewards/Rival Collision", -rivalCollisions * rivalCollisionPenalty);
-                stats.Add("Rewards/Relative Speed", raceSpeedReward);
+                stats.Add("Rewards/Approach", approachReward);
             }
             stats.Add("Racer/Mini Checkpoints", miniCheckpointsReached);
             stats.Add("Racer/Segments", segmentsReached);

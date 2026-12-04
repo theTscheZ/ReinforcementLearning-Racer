@@ -2,8 +2,8 @@
 
 ## Szene und Trainingsmodi
 
-Auf dem Branch `codex/grid-race-training` ist `EndlessScene` bereits für drei
-Gegner eingestellt. Für andere Modi vor dem Start das passende Profil im
+`EndlessScene` ist bereits für drei Gegner eingestellt. Für andere Modi vor dem
+Start das passende Profil im
 Unity-Menü **Racer** wählen. Den Python-Trainer vor Unity **Play** starten.
 
 Für ein Demo-Rennen zuerst einen der Racer-Rennmodi wählen. Der orange Gegner
@@ -43,26 +43,28 @@ ONNX-Modelle und der aus `CarAgent-2000011.onnx` erzeugte Start-Checkpoint
 sind im Repository. Danach den Trainer aus dem Projektordner starten.
 
 ```powershell
-& .\.venv\Scripts\mlagents-learn.exe .\Assets\ML-Agents\racer.yaml --run-id=CarRacer_Grid_PassFocus_01 --initialize-from=CarRacer_GridSeed_2000011
+& .\.venv\Scripts\mlagents-learn.exe .\Assets\ML-Agents\racer.yaml --run-id=CarRacer_Grid_Overtake_01 --initialize-from=CarRacer_GridSeed_2000011
 ```
 
 Sobald der Trainer auf Unity wartet, **Play** drücken. Der mitgelieferte
 Checkpoint enthält die geprüften Fahrgewichte aus `CarAgent-2000011.onnx`.
 Value-Netz und Optimizer starten frisch.
-Für einen späteren Neustart desselben Grid-Laufs `--resume` mit `CarRacer_Grid_PassFocus_01`
+Für einen späteren Neustart desselben Grid-Laufs `--resume` mit `CarRacer_Grid_Overtake_01`
 verwenden und `--initialize-from` weglassen.
 
 - **Überholen** bringt `+0,25` pro Gegner und Episode. Der Lernwagen muss auf der
   Straße von mindestens 2 m Rückstand auf mindestens 2 m Vorsprung kommen und den
   Vorsprung 0,3 Sekunden bei Vorwärtsfortschritt bestätigen. Ohne Kontakt mit dem
-  überholten Gegner kommen `+0,75` dazu. Ein Respawn startet die Messung neu.
-- **Kollision** mit einem Gegner bringt `−0,5` einmal pro zusammenhängendem
+  überholten Gegner kommen `+1,25` dazu. Ein Respawn startet die Messung neu.
+- **Aufholen** bringt auf den letzten 8 m bis zum Gegner bis zu `+0,035` pro
+  Meter neuer Annäherung bei eigenem Vorwärtsfortschritt auf der Straße.
+  Pro Gegner und Episode sind insgesamt höchstens `+0,28` möglich.
+- **Kollision** mit einem Gegner bringt `-0,75` einmal pro zusammenhängendem
   Kontakt ab 2 m/s Relativgeschwindigkeit. Leichtere Kontakte streichen beim
   Überholen den Bonus für ein sauberes Manöver.
 - **Strecke und Tempo** zählen im Grid mit 25 % ihres bisherigen Werts. Das gilt
-  für Checkpoints, Streckenabschnitte, Fortschritt, Vorwärtsstrecke und beide
-  Tempo-Rewards. Relatives Tempo bringt damit bis zu `+0,0075` pro neuem
-  Vorwärtsmeter auf der Straße.
+  für Checkpoints, Streckenabschnitte, Fortschritt, Vorwärtsstrecke und den
+  Tempo-Bonus fürs Fahren.
 
 TensorBoard zeigt `Racer/Overtakes`, `Racer/Clean Overtakes`, `Racer/Rival Collisions`
 und die einzelnen Rewards unter `Rewards`.
